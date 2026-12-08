@@ -8,6 +8,7 @@
 #include "UniformGridDetector.h"
 #include "OctreeDetector.h"
 #include "BVHDetector.h"
+#include "SweepAndPruneDetector.h"
 
 static int failed = 0;
 
@@ -121,6 +122,13 @@ static void TestTraceCounts()
         Check("BVH: 5 тестов AABB", m.aabbTests == 5);
         Check("BVH: 11 узлов (2·6 − 1)", bvh.lastNodeCount == 11);
     }
+    {
+        SweepAndPruneDetector sap;
+        AlgorithmMetrics m;
+        auto pairs = sap.Detect(TestBoxes(), m);
+        Check("Sweep and Prune нашёл {(A,B), (D,E)}", FoundABandDE(pairs));
+        Check("Sweep and Prune: 6 тестов AABB", m.aabbTests == 6);
+    }
 }
 
 // случайные сцены: каждый алгоритм должен найти ровно те же пары, что и Brute Force
@@ -128,7 +136,7 @@ static void TestRandomAgainstBruteForce()
 {
     std::mt19937 rng(12345);
     std::uniform_real_distribution<float> pos(-30, 30), size(0.2f, 4.0f), big(10, 40);
-    bool okGrid = true, okOct = true, okOctF = true, okBvh = true;
+    bool okGrid = true, okOct = true, okOctF = true, okBvh = true, okSap = true;
 
     for (int round = 0; round < 20; round++) {
         std::vector<AABB> boxes;
@@ -145,11 +153,47 @@ static void TestRandomAgainstBruteForce()
         okOct  &= Sorted(OctreeDetector().Detect(boxes, m)) == expected;
         okOctF &= Sorted(OctreeDetector(4, 8, true).Detect(boxes, m)) == expected;
         okBvh  &= Sorted(BVHDetector().Detect(boxes, m)) == expected;
+        okSap  &= Sorted(SweepAndPruneDetector().Detect(boxes, m)) == expected;
     }
     Check("Uniform Grid = Brute Force на 20 случайных сценах", okGrid);
     Check("Octree = Brute Force на 20 случайных сценах", okOct);
     Check("Octree + отсечение = Brute Force на 20 случайных сценах", okOctF);
     Check("BVH = Brute Force на 20 случайных сценах", okBvh);
+    Check("Sweep and Prune = Brute Force на 20 случайных сценах", okSap);
+}
+
+// Sweep and Prune в движении: объекты понемногу сдвигаются от кадра к кадру,
+// порядок досортировывается вставками, а результат всё равно совпадает с Brute Force
+static void TestSweepAndPruneDynamic()
+{
+    std::mt19937 rng(777);
+    std::uniform_real_distribution<float> pos(-30, 30), size(0.5f, 3.0f), step(-0.3f, 0.3f);
+    std::vector<AABB> boxes;
+    for (int i = 0; i < 500; i++) {
+        Vector3 c = { pos(rng), pos(rng), pos(rng) };
+        float s = size(rng);
+        boxes.push_back({ { c.x - s, c.y - s, c.z - s }, { c.x + s, c.y + s, c.z + s } });
+    }
+    SweepAndPruneDetector sap;
+    bool same = true, coherent = true;
+    long long maxShifts = 0;
+    for (int frame = 0; frame < 30; frame++) {
+        if (frame > 0)
+            for (auto& b : boxes) {   // небольшое смещение каждого объекта
+                float dx = step(rng), dy = step(rng);
+                b.min.x += dx; b.max.x += dx; b.min.y += dy; b.max.y += dy;
+            }
+        AlgorithmMetrics m;
+        same &= Sorted(sap.Detect(boxes, m)) == Sorted(BruteForceDetector().Detect(boxes, m));
+        if (frame > 0) {
+            coherent &= !sap.lastFullSort;
+            maxShifts = std::max(maxShifts, sap.lastShifts);
+        }
+    }
+    Check("Sweep and Prune в движении = Brute Force (30 кадров)", same);
+    Check("Sweep and Prune в движении: без полной пересортировки", coherent);
+    // полная перестановка 500 объектов вставками — до 124 750 сдвигов; при малых смещениях их в разы меньше
+    Check("Sweep and Prune в движении: мало сдвигов при досортировке", maxShifts < 10000);
 }
 
 void RunAllTests()
@@ -160,5 +204,6 @@ void RunAllTests()
     TestBruteForce();
     TestTraceCounts();
     TestRandomAgainstBruteForce();
+    TestSweepAndPruneDynamic();
     std::cout << (failed == 0 ? "Все тесты пройдены\n\n" : "ЕСТЬ ОШИБКИ!\n\n");
 }

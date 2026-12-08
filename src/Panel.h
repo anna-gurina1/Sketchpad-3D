@@ -8,47 +8,62 @@
 #include "Theme.h"
 
 // Что показать на панели справа
-struct PanelState {
-    std::vector<std::string> algorithms;   // названия алгоритмов
-    int activeAlgorithm = -1;              // ещё ни разу не нажимали
-    bool hasMeasurement = false;           // замер есть только после нажатия кнопки
-    AlgorithmMetrics measured;             // результаты последнего замера
+struct PanelState
+{
+    std::vector<std::string> algorithms; // названия алгоритмов
+    int activeAlgorithm = -1;
+    bool hasMeasurement = false; // замер есть только после нажатия кнопки
+    AlgorithmMetrics measured;   // результаты последнего замера
     int objectCount = 0;
-    std::vector<CollisionPair> liveCollisions;   //текущие коллизии (каждый кадр)
-    const Scene* scene = nullptr;
+    std::vector<CollisionPair> liveCollisions; // текущие коллизии (каждый кадр)
+    const Scene *scene = nullptr;
     int selected = -1;
     bool showAABB = true;
+    int focusA = -1, focusB = -1; // пара, к которой подлетела камера (подсвечивается в списке)
 };
 
 // Что нажали на панели в этом кадре
-struct PanelActions {
+struct PanelActions
+{
     int algorithmClicked = -1;
     bool loadTestScene = false;
     bool generateScene = false;    // нажали «Создать сцену»
     RandomSceneParams sceneParams; // с какими параметрами создать
     bool toggleAABB = false;
+    int focusPair = -1; // щёлкнули по строке списка — номер пары в liveCollisions
 };
 
-class Panel {
+class Panel
+{
 public:
     float width = theme.panelWidth;
-    Rectangle Area() const;          // прямоугольник панели на экране
-    PanelActions Draw(const Renderer& r, const PanelState& s);
+    Rectangle Area() const; // прямоугольник панели на экране
+    PanelActions Draw(const Renderer &r, const PanelState &s);
 
 private:
-    bool Button(const Renderer& r, Rectangle rc, const std::string& label, bool active) const;
-    bool Checkbox(const Renderer& r, float x, float y, float w, const std::string& label, bool checked) const;
+    bool Button(const Renderer &r, Rectangle rc, const std::string &label, bool active) const;
+    bool Checkbox(const Renderer &r, float x, float y, float w, const std::string &label, bool checked) const;
 
     // настройки генератора случайной сцены (запоминаются между кадрами)
-    int  genCountIndex = 1;        // индекс в списке количеств: 100, 1000, 5000, 10000
-    bool genClustered = false;     // скоплениями
-    bool genLarge = false;         // преимущественно крупные
+    static constexpr int MAX_OBJECTS_INPUT = 20000;    // больше — полный перебор будет идти секундами
+    std::string genCountText = "1000";                 // количество объектов, как его ввели в поле
+    bool countEditing = false;                         // в поле сейчас вводят число
+    bool NumberField(const Renderer &r, Rectangle rc); // возвращает true, если нажали Enter
+    bool genClustered = false;                         // скоплениями
+    bool genLarge = false;                             // преимущественно крупные
 
     // раскрывающийся список коллизий с прокруткой; возвращает y под списком
-    float DrawCollisionList(const Renderer& r, const PanelState& s, float x, float y, float w);
-    bool  listOpen = false;        // список раскрыт
-    float listScroll = 0.0f;       // насколько прокручен список, в пикселях
-    bool  draggingThumb = false;   // тянем ползунок мышью
+    // строки списка — ссылки: щелчок по паре отправляет к ней камеру (PanelActions::focusPair)
+    float DrawCollisionList(const Renderer &r, const PanelState &s, PanelActions &a, float x, float y, float w);
+    int pressedRow = -1; // строка, на которой нажали кнопку мыши
+    bool linkHover = false;
+    bool textHover = false;
+    int currentCursor = MOUSE_CURSOR_DEFAULT;
+    float panelScroll = 0.0f;
+    bool wheelOverList = false;
+    bool listOpen = false;
+    float listScroll = 0.0f;
+    bool draggingThumb = false;
     float dragStartMouseY = 0.0f;
     float dragStartScroll = 0.0f;
 };

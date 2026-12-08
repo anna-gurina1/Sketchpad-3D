@@ -78,7 +78,7 @@ void Scene::GenerateRandom(const RandomSceneParams& p)
         return large ? largeSize(rng) : smallSize(rng);
     };
 
-    // размер области: плотность не зависит от числа объектов (сторона ~ √count)
+    // размер области: плотность не зависит от числа объектов
     const float avgSmall = (smallMin + smallMax) / 2, avgLarge = (largeMin + largeMax) / 2;
     const float avgSize = p.largeObjects ? mainShare * avgLarge + (1 - mainShare) * avgSmall
                                          : mainShare * avgSmall + (1 - mainShare) * avgLarge;

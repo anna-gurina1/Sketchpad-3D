@@ -1,6 +1,8 @@
 #include "Panel.h"
 #include <cstdio>
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 
 Rectangle Panel::Area() const
 {
@@ -37,7 +39,52 @@ bool Panel::Checkbox(const Renderer &r, float x, float y, float w, const std::st
     return hover && IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
 }
 
-float Panel::DrawCollisionList(const Renderer &r, const PanelState &s, float x, float y, float w)
+// Поле ввода количества объектов: щелчок — начать ввод, цифры и Backspace — изменить,
+// Enter — создать сцену (возвращает true). Щелчок мимо поля заканчивает ввод.
+bool Panel::NumberField(const Renderer &r, Rectangle rc)
+{
+    const float T = theme.textSize;
+    Vector2 m = GetMousePosition();
+    bool hover = CheckCollisionPointRec(m, rc);
+    if (hover)
+        textHover = true;
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        countEditing = hover;
+
+    bool enter = false;
+    if (countEditing)
+    {
+        int ch = GetCharPressed();
+        while (ch > 0)
+        {
+            if (ch >= '0' && ch <= '9' && genCountText.size() < 5)
+            {
+                if (genCountText == "0")
+                    genCountText.clear(); // без ведущего нуля
+                genCountText.push_back((char)ch);
+            }
+            ch = GetCharPressed();
+        }
+        if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && !genCountText.empty())
+            genCountText.pop_back();
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))
+            enter = true;
+    }
+
+    DrawRectangleRounded(rc, theme.roundness, 6, countEditing ? theme.listBackground : (hover ? theme.buttonHover : theme.button));
+    DrawRectangleRoundedLinesEx(rc, theme.roundness, 6, countEditing ? 2.0f : 1.0f,
+                                countEditing ? theme.accent : theme.buttonBorder);
+    float ty = rc.y + (rc.height - T) / 2 - 1;
+    r.Text(genCountText, rc.x + 12, ty, T, theme.text);
+    if (countEditing && fmod(GetTime(), 1.0) < 0.5) // мигающий курсор
+    {
+        float cx = rc.x + 12 + r.TextWidth(genCountText, T) + 2;
+        DrawLineEx({cx, ty + 2}, {cx, ty + T}, 2.0f, theme.text);
+    }
+    return enter;
+}
+
+float Panel::DrawCollisionList(const Renderer &r, const PanelState &s, PanelActions &a, float x, float y, float w)
 {
     const float rowH = theme.listRowHeight;
     const float T = theme.textSize - 1;
@@ -56,7 +103,10 @@ float Panel::DrawCollisionList(const Renderer &r, const PanelState &s, float x, 
     // ввод: колесо мыши над списком и перетаскивание ползунка
     Vector2 m = GetMousePosition();
     if (CheckCollisionPointRec(m, box))
+    {
         listScroll -= GetMouseWheelMove() * rowH * 3;
+        wheelOverList = true; // колесо крутит список, а не всю панель
+    }
 
     float thumbY = trackRc.y + (maxScroll > 0 ? (track - thumbH) * (listScroll / maxScroll) : 0);
     Rectangle thumbHit = {trackRc.x - 4, thumbY, trackRc.width + 8, thumbH}; // чуть шире, чтобы легче попасть
@@ -82,10 +132,35 @@ float Panel::DrawCollisionList(const Renderer &r, const PanelState &s, float x, 
     {
         float ry = box.y + 4 + i * rowH - listScroll;
         const CollisionPair &p = s.liveCollisions[i];
+
+        // строка — ссылка: подсветка при наведении, щелчок отправляет камеру к паре
+        Rectangle row = {box.x + 4, ry, box.width - 20, rowH};   // без полосы прокрутки
+        bool inView = m.y >= box.y + 4 && m.y < box.y + 4 + viewH;
+        bool hover = inView && !draggingThumb && CheckCollisionPointRec(m, row);
+        bool focused = (p.a == s.focusA && p.b == s.focusB);
+        if (focused || hover)
+            DrawRectangleRounded(row, 0.3f, 6, focused ? theme.listFocus : theme.buttonHover);
+        if (hover)
+        {
+            linkHover = true;
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+                pressedRow = i;
+            if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT) && pressedRow == i)
+                a.focusPair = i;
+        }
+
+        std::string pairName = s.scene->objects[p.a].name + " – " + s.scene->objects[p.b].name;
         r.Text(std::to_string(i + 1) + ".", x + 10, ry + 2, T, theme.textMuted);
-        r.Text(s.scene->objects[p.a].name + " – " + s.scene->objects[p.b].name, x + 56, ry + 2, T, theme.danger);
+        r.Text(pairName, x + 56, ry + 2, T, theme.danger);
+        if (hover) // подчёркивание, как у ссылки
+        {
+            float tw = r.TextWidth(pairName, T);
+            DrawLineEx({x + 56, ry + T + 3}, {x + 56 + tw, ry + T + 3}, 1.5f, theme.danger);
+        }
     }
     EndScissorMode();
+    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT))
+        pressedRow = -1;
 
     if (maxScroll > 0)
     {
@@ -107,6 +182,9 @@ static std::string FmtLL(long long v) { return std::to_string(v); }
 PanelActions Panel::Draw(const Renderer &r, const PanelState &s)
 {
     PanelActions a;
+    linkHover = false;
+    textHover = false;
+    wheelOverList = false;
     Rectangle area = Area();
     DrawRectangleRec(area, theme.panel);
     DrawLine((int)area.x, 0, (int)area.x, (int)area.height, theme.panelBorder);
@@ -114,7 +192,8 @@ PanelActions Panel::Draw(const Renderer &r, const PanelState &s)
     const Color ink = theme.text, muted = theme.textMuted;
     const float S = theme.sectionSize, T = theme.textSize, H = theme.hintSize;
     const float bh = theme.buttonHeight, sbh = theme.smallButtonHeight, gap = theme.buttonGap;
-    float x = area.x + theme.padding, y = 16, w = width - 2 * theme.padding;
+    // если содержимое не помещается по высоте, панель прокручивается колесом мыши
+    float x = area.x + theme.padding, y = 16 - panelScroll, w = width - 2 * theme.padding;
 
     r.Text("Sketchpad 3D", x, y, theme.titleSize, ink);
     y += 40;
@@ -166,7 +245,7 @@ PanelActions Panel::Draw(const Renderer &r, const PanelState &s)
     }
     y += 32;
     if (listOpen && !s.liveCollisions.empty() && s.scene)
-        y = DrawCollisionList(r, s, x, y, w);
+        y = DrawCollisionList(r, s, a, x, y, w);
     y += 10;
 
     // сцена
@@ -176,15 +255,13 @@ PanelActions Panel::Draw(const Renderer &r, const PanelState &s)
         a.loadTestScene = true;
     y += sbh + gap + 6;
 
-    // случайная сцена: количество (одна из кнопок), флажки и кнопка «Создать»
+    // случайная сцена: количество (вводится вручную), флажки и кнопка «Создать»
     r.Text("Случайная сцена", x, y, S, muted);
     y += 26;
-    const int counts[] = {100, 1000, 5000, 10000};
-    const char *countNames[] = {"100", "1 000", "5 000", "10 000"};
-    float cw = (w - 3 * gap) / 4;
-    for (int i = 0; i < 4; i++)
-        if (Button(r, {x + i * (cw + gap), y, cw, sbh}, countNames[i], i == genCountIndex))
-            genCountIndex = i;
+    r.Text("Объектов:", x, y + (sbh - T) / 2 - 1, T, ink);
+    const float fieldX = x + 110, fieldW = 120;
+    bool enterPressed = NumberField(r, {fieldX, y, fieldW, sbh});
+    r.Text("1 – " + std::to_string(MAX_OBJECTS_INPUT), fieldX + fieldW + 12, y + (sbh - H) / 2, H, muted);
     y += sbh + gap + 2;
     if (Checkbox(r, x, y, w, "Скоплениями (неравномерно)", genClustered))
         genClustered = !genClustered;
@@ -192,10 +269,15 @@ PanelActions Panel::Draw(const Renderer &r, const PanelState &s)
     if (Checkbox(r, x, y, w, "Преимущественно крупные", genLarge))
         genLarge = !genLarge;
     y += theme.checkboxSize + 14;
-    if (Button(r, {x, y, w, sbh}, "Создать сцену", false))
+    if (Button(r, {x, y, w, sbh}, "Создать сцену", false) || enterPressed)
     {
+        // пустое поле, 0 или слишком большое число приводим к допустимому диапазону
+        int count = genCountText.empty() ? 1 : std::atoi(genCountText.c_str());
+        count = std::clamp(count, 1, MAX_OBJECTS_INPUT);
+        genCountText = std::to_string(count);
+        countEditing = false;
         a.generateScene = true;
-        a.sceneParams.count = counts[genCountIndex];
+        a.sceneParams.count = count;
         a.sceneParams.clustered = genClustered;
         a.sceneParams.largeObjects = genLarge;
     }
@@ -228,5 +310,28 @@ PanelActions Panel::Draw(const Renderer &r, const PanelState &s)
     if (fy < hy + 90)
         fy = hy + 90; // FPS не наезжает на подсказки
     r.Text(std::to_string(GetFPS()) + " FPS", x, fy, H, muted);
+
+    // прокрутка панели: высота содержимого считается без учёта сдвига
+    const float contentH = fy + 28 + panelScroll;
+    const float maxScroll = std::max(0.0f, contentH - area.height);
+    if (!wheelOverList && CheckCollisionPointRec(GetMousePosition(), area))
+        panelScroll -= GetMouseWheelMove() * 40.0f;
+    panelScroll = std::clamp(panelScroll, 0.0f, maxScroll);
+    if (maxScroll > 0)
+    {
+        // тонкая полоса у правого края показывает, что панель можно прокрутить
+        const float thumbH = std::max(40.0f, area.height * area.height / contentH);
+        const float thumbY = (area.height - thumbH) * (panelScroll / maxScroll);
+        DrawRectangleRounded({area.x + width - 6, 0, 4, area.height}, 1.0f, 4, theme.scrollbar);
+        DrawRectangleRounded({area.x + width - 6, thumbY, 4, thumbH}, 1.0f, 4, theme.scrollbarThumb);
+    }
+
+    // курсор: «рука» над строкой-ссылкой, «I» над полем ввода, иначе обычная стрелка
+    int wantCursor = linkHover ? MOUSE_CURSOR_POINTING_HAND : (textHover ? MOUSE_CURSOR_IBEAM : MOUSE_CURSOR_DEFAULT);
+    if (wantCursor != currentCursor)
+    {
+        SetMouseCursor(wantCursor);
+        currentCursor = wantCursor;
+    }
     return a;
 }

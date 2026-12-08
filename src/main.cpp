@@ -15,6 +15,7 @@
 #include "UniformGridDetector.h"
 #include "OctreeDetector.h"
 #include "BVHDetector.h"
+#include "SweepAndPruneDetector.h"
 
 int main()
 {
@@ -46,6 +47,7 @@ int main()
     detectors.push_back(std::make_unique<OctreeDetector>());        // MAX_OBJECTS = 4, MAX_DEPTH = 8
     detectors.push_back(std::make_unique<OctreeDetector>(4, 8, true)); // то же + отсечение предков
     detectors.push_back(std::make_unique<BVHDetector>());
+    detectors.push_back(std::make_unique<SweepAndPruneDetector>()); // порядок по X запоминается между кадрами
 
     int activeAlgorithm = -1;            // пока ни один не выбран — коллизии не ищем
     bool hasMeasurement = false;
@@ -56,6 +58,8 @@ int main()
     bool dragging = false;
     float dragZ = 0;                     // высота плоскости, по которой тащим
     Vector3 grabOffset{};
+
+    int focusA = -1, focusB = -1;        // пара из списка коллизий, к которой подлетела камера
 
     while (!WindowShouldClose())
     {
@@ -116,9 +120,31 @@ int main()
         std::vector<bool> colliding(scene.objects.size(), false);
         for (const auto& p : live) { colliding[p.a] = true; colliding[p.b] = true; }
 
+        // выбранная пара больше не пересекается (объект сдвинули) — снимаем выделение
+        if (focusA >= 0) {
+            bool stillThere = false;
+            for (const auto& p : live)
+                if (p.a == focusA && p.b == focusB) { stillThere = true; break; }
+            if (!stillThere) focusA = focusB = -1;
+        }
+
         BeginDrawing();
         ClearBackground(theme.backgroundBottom);
         renderer.DrawScene(scene, colliding, selected, cam);
+
+        // мерцающая рамка вокруг пары, выбранной в списке коллизий
+        if (focusA >= 0) {
+            const AABB& ba = scene.objects[focusA].worldBox;
+            const AABB& bb = scene.objects[focusB].worldBox;
+            const float pad = 0.15f;
+            BoundingBox both = {
+                { fminf(ba.min.x, bb.min.x) - pad, fminf(ba.min.y, bb.min.y) - pad, fminf(ba.min.z, bb.min.z) - pad },
+                { fmaxf(ba.max.x, bb.max.x) + pad, fmaxf(ba.max.y, bb.max.y) + pad, fmaxf(ba.max.z, bb.max.z) + pad } };
+            float pulse = 0.6f + 0.4f * sinf((float)GetTime() * 5.0f);
+            BeginMode3D(cam);
+            DrawBoundingBox(both, Fade(theme.focusBox, pulse));
+            EndMode3D();
+        }
 
         PanelState ps;
         for (auto& d : detectors) ps.algorithms.push_back(d->Name());
@@ -130,10 +156,22 @@ int main()
         ps.scene = &scene;
         ps.selected = selected;
         ps.showAABB = renderer.showAABB;
+        ps.focusA = focusA;
+        ps.focusB = focusB;
         PanelActions act = panel.Draw(renderer, ps);
         EndDrawing();
 
         //реакция на кнопки
+        if (act.focusPair >= 0 && act.focusPair < (int)live.size()) {
+            // щелчок по паре в списке: камера плавно подлетает к обоим объектам
+            const CollisionPair& p = live[act.focusPair];
+            focusA = p.a;
+            focusB = p.b;
+            const AABB& ba = scene.objects[p.a].worldBox;
+            const AABB& bb = scene.objects[p.b].worldBox;
+            orbit.FlyTo({ fminf(ba.min.x, bb.min.x), fminf(ba.min.y, bb.min.y), fminf(ba.min.z, bb.min.z) },
+                        { fmaxf(ba.max.x, bb.max.x), fmaxf(ba.max.y, bb.max.y), fmaxf(ba.max.z, bb.max.z) });
+        }
         if (act.algorithmClicked >= 0) {
             activeAlgorithm = act.algorithmClicked;
             std::vector<AABB> boxes = scene.CollectBoxes();   // сбор коробок не входит в замер
@@ -152,6 +190,7 @@ int main()
                 scene.GenerateRandom(p);
             }
             selected = -1; dragging = false; hasMeasurement = false;
+            focusA = focusB = -1;
             AABB bb = scene.Bounds();
             orbit.Frame(bb.min, bb.max);
         }

@@ -107,9 +107,7 @@ std::vector<CollisionPair> OctreeDetector::Detect(const std::vector<AABB>& boxes
     if (boxes.empty()) { lastNodeCount = 0; return collisions; }
 
     // корневая область: заданная вручную или куб вокруг всех объектов.
-    // Куб прижат к минимальному углу сцены, а не центрирован: в «плоской» сцене
-    // (объекты на полу, высота мала) центрированный куб резал бы плоскостью z
-    // ровно через слой объектов, и почти все они остались бы в корне.
+    // Куб прижат к минимальному углу сцены, а не центрирован
     AABB root = rootRegion;
     if (!fixedRoot) {
         AABB all = boxes[0];
