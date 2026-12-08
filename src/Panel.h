@@ -19,6 +19,7 @@ struct PanelState
     const Scene *scene = nullptr;
     int selected = -1;
     bool showAABB = true;
+    std::string sceneInfo;          // что загружено из OBJ (или текст ошибки)
     int focusA = -1, focusB = -1; // пара, к которой подлетела камера (подсвечивается в списке)
 };
 
@@ -27,6 +28,8 @@ struct PanelActions
 {
     int algorithmClicked = -1;
     bool loadTestScene = false;
+    bool loadBuilding = false;     // нажали «Здание (OBJ)»
+    bool loadGameLevel = false;    // нажали «Игровой уровень (OBJ)»
     bool generateScene = false;    // нажали «Создать сцену»
     RandomSceneParams sceneParams; // с какими параметрами создать
     bool toggleAABB = false;

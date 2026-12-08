@@ -12,16 +12,16 @@ void SceneObject::UpdateAABB()
             ComputeAABB(model.meshes[k].vertices, model.meshes[k].vertexCount, position, scale));
 }
 
-static int AddModel(Scene& s, const std::string& name, Model model, Vector3 center, Color c)
+int Scene::AddModel(const std::string& name, Model model, Vector3 center, Color c)
 {
     SceneObject o;
-    o.id = (int)s.objects.size();
+    o.id = (int)objects.size();
     o.name = name;
     o.model = model;
     o.position = center;
     o.color = c;
     o.UpdateAABB();
-    s.objects.push_back(o);
+    objects.push_back(o);
     return o.id;
 }
 
@@ -29,13 +29,13 @@ int Scene::AddBox(const std::string& name, Vector3 center, Vector3 size, Color c
 {
     // сетка с центром в нуле
     Model m = LoadModelFromMesh(GenMeshCube(size.x, size.y, size.z));
-    return AddModel(*this, name, m, center, c);
+    return AddModel(name, m, center, c);
 }
 
 int Scene::AddSphere(const std::string& name, Vector3 center, float radius, Color c)
 {
     Model m = LoadModelFromMesh(GenMeshSphere(radius, 16, 16));
-    return AddModel(*this, name, m, center, c);
+    return AddModel(name, m, center, c);
 }
 
 void Scene::Clear()

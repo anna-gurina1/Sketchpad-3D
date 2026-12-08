@@ -16,6 +16,8 @@
 #include "OctreeDetector.h"
 #include "BVHDetector.h"
 #include "SweepAndPruneDetector.h"
+#include "ObjImporter.h"
+#include <string>
 
 int main()
 {
@@ -60,6 +62,26 @@ int main()
     Vector3 grabOffset{};
 
     int focusA = -1, focusB = -1;        // пара из списка коллизий, к которой подлетела камера
+    std::string sceneInfo;               // что загружено из OBJ — показывается на панели
+
+    // после смены сцены: сбросить выбор и замер, навести камеру на всю сцену
+    auto onSceneChanged = [&]() {
+        selected = -1; dragging = false; hasMeasurement = false;
+        focusA = focusB = -1;
+        AABB bb = scene.Bounds();
+        orbit.Frame(bb.min, bb.max);
+    };
+    // загрузка OBJ: каждая группа файла становится объектом сцены
+    auto loadObj = [&](const std::string& path) {
+        ObjImportResult r = ImportObj(path, scene);
+        if (r.ok)
+            sceneInfo = std::string(GetFileName(path.c_str())) + ": " + std::to_string(r.objects) +
+                        " объектов, " + std::to_string(r.triangles) + " треуг.";
+        else
+            sceneInfo = "Не удалось загрузить: " + r.error;
+        if (scene.objects.empty()) scene.LoadTestScene();   // файл оказался пустым
+        onSceneChanged();
+    };
 
     while (!WindowShouldClose())
     {
@@ -157,6 +179,7 @@ int main()
         ps.selected = selected;
         ps.showAABB = renderer.showAABB;
         ps.focusA = focusA;
+        ps.sceneInfo = sceneInfo;
         ps.focusB = focusB;
         PanelActions act = panel.Draw(renderer, ps);
         EndDrawing();
@@ -189,10 +212,24 @@ int main()
                 p.seed = (unsigned)GetRandomValue(1, 1000000);   // каждый раз новая сцена
                 scene.GenerateRandom(p);
             }
-            selected = -1; dragging = false; hasMeasurement = false;
-            focusA = focusB = -1;
-            AABB bb = scene.Bounds();
-            orbit.Frame(bb.min, bb.max);
+            sceneInfo.clear();
+            onSceneChanged();
+        }
+        if (act.loadBuilding || act.loadGameLevel) {
+            // модели лежат рядом с программой (CMake копирует папку assets в build):
+            // building.obj — BIM-здание, объекты очень разного размера;
+            // game_level.obj — игровой уровень, объекты одного масштаба и равномерно
+            std::string file = act.loadBuilding ? "assets/models/building.obj" : "assets/models/game_level.obj";
+            std::string path = std::string(GetApplicationDirectory()) + file;
+            if (!FileExists(path.c_str())) path = file;
+            loadObj(path);
+        }
+        if (IsFileDropped()) {
+            // OBJ-файл, перетащенный в окно
+            FilePathList dropped = LoadDroppedFiles();
+            for (unsigned i = 0; i < dropped.count; i++)
+                if (IsFileExtension(dropped.paths[i], ".obj")) { loadObj(dropped.paths[i]); break; }
+            UnloadDroppedFiles(dropped);
         }
         if (act.toggleAABB) renderer.showAABB = !renderer.showAABB;
     }

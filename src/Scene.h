@@ -33,6 +33,7 @@ public:
 
     int  AddBox(const std::string& name, Vector3 center, Vector3 size, Color c);
     int  AddSphere(const std::string& name, Vector3 center, float radius, Color c);
+    int  AddModel(const std::string& name, Model model, Vector3 center, Color c);   // готовая модель (например, из OBJ)
     void Clear();
     void LoadTestScene();                 
     void GenerateRandom(const RandomSceneParams& p);

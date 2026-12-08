@@ -4,6 +4,22 @@
 #include <cmath>
 #include <cstdlib>
 
+// Обрезает строку до ширины maxW, добавляя «...» (по целым символам UTF-8)
+static std::string Fit(const Renderer &r, const std::string &s, float size, float maxW)
+{
+    if (r.TextWidth(s, size) <= maxW)
+        return s;
+    std::string t = s;
+    while (!t.empty() && r.TextWidth(t + "...", size) > maxW)
+    {
+        while (!t.empty() && ((unsigned char)t.back() & 0xC0) == 0x80) // хвостовые байты символа
+            t.pop_back();
+        if (!t.empty())
+            t.pop_back(); // первый байт символа
+    }
+    return t + "...";
+}
+
 Rectangle Panel::Area() const
 {
     return {GetScreenWidth() - width, 0, width, (float)GetScreenHeight()};
@@ -149,7 +165,8 @@ float Panel::DrawCollisionList(const Renderer &r, const PanelState &s, PanelActi
                 a.focusPair = i;
         }
 
-        std::string pairName = s.scene->objects[p.a].name + " – " + s.scene->objects[p.b].name;
+        std::string pairName = Fit(r, s.scene->objects[p.a].name + " – " + s.scene->objects[p.b].name,
+                                   T, box.width - 56 - 24); // длинные имена (модели OBJ) обрезаются
         r.Text(std::to_string(i + 1) + ".", x + 10, ry + 2, T, theme.textMuted);
         r.Text(pairName, x + 56, ry + 2, T, theme.danger);
         if (hover) // подчёркивание, как у ссылки
@@ -253,7 +270,21 @@ PanelActions Panel::Draw(const Renderer &r, const PanelState &s)
     y += 28;
     if (Button(r, {x, y, w, sbh}, "Тестовая сцена A–F", false))
         a.loadTestScene = true;
-    y += sbh + gap + 6;
+    y += sbh + gap;
+    if (Button(r, {x, y, w, sbh}, "Здание из OBJ (BIM-модель)", false))
+        a.loadBuilding = true;
+    y += sbh + gap;
+    if (Button(r, {x, y, w, sbh}, "Игровой уровень из OBJ", false))
+        a.loadGameLevel = true;
+    y += sbh + 4;
+    r.Text("или перетащите файл .obj в окно", x, y, H, muted);
+    y += 22;
+    if (!s.sceneInfo.empty())
+    {
+        r.Text(Fit(r, s.sceneInfo, H, w), x, y, H, ink);
+        y += 22;
+    }
+    y += 6;
 
     // случайная сцена: количество (вводится вручную), флажки и кнопка «Создать»
     r.Text("Случайная сцена", x, y, S, muted);
