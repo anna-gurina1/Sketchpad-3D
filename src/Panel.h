@@ -24,7 +24,8 @@ struct PanelState {
 struct PanelActions {
     int algorithmClicked = -1;
     bool loadTestScene = false;
-    int randomCount = 0;      //создать случайную сцену из стольких объектов
+    bool generateScene = false;    // нажали «Создать сцену»
+    RandomSceneParams sceneParams; // с какими параметрами создать
     bool toggleAABB = false;
 };
 
@@ -36,6 +37,12 @@ public:
 
 private:
     bool Button(const Renderer& r, Rectangle rc, const std::string& label, bool active) const;
+    bool Checkbox(const Renderer& r, float x, float y, float w, const std::string& label, bool checked) const;
+
+    // настройки генератора случайной сцены (запоминаются между кадрами)
+    int  genCountIndex = 1;        // индекс в списке количеств: 100, 1000, 5000, 10000
+    bool genClustered = false;     // скоплениями
+    bool genLarge = false;         // преимущественно крупные
 
     // раскрывающийся список коллизий с прокруткой; возвращает y под списком
     float DrawCollisionList(const Renderer& r, const PanelState& s, float x, float y, float w);

@@ -18,6 +18,14 @@ public:
     void UpdateAABB();           // пересчитать AABB после перемещения
 };
 
+// Параметры генератора случайной сцены
+struct RandomSceneParams {
+    int  count = 1000;            // количество объектов
+    bool clustered = false;       // false — равномерно по всей области, true — скоплениями (кластерами)
+    bool largeObjects = false;    // false — преимущественно мелкие объекты, true — преимущественно крупные
+    unsigned seed = 1;            // зерно генератора: одинаковое зерно — одинаковая сцена
+};
+
 // Набор объектов
 class Scene {
 public:
@@ -27,7 +35,7 @@ public:
     int  AddSphere(const std::string& name, Vector3 center, float radius, Color c);
     void Clear();
     void LoadTestScene();                 
-    void GenerateRandom(int count, unsigned seed);
+    void GenerateRandom(const RandomSceneParams& p);
 
     std::vector<AABB> CollectBoxes() const;     
     AABB Bounds() const;                         

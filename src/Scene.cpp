@@ -1,6 +1,7 @@
 #include "Scene.h"
 #include <random>
 #include <cmath>
+#include <algorithm>
 
 void SceneObject::UpdateAABB()
 {
@@ -60,23 +61,60 @@ void Scene::LoadTestScene()
                      { it.x1 - it.x0, it.y1 - it.y0, 1.0f }, it.c);
 }
 
-void Scene::GenerateRandom(int count, unsigned seed)
+void Scene::GenerateRandom(const RandomSceneParams& p)
 {
     Clear();
-    std::mt19937 rng(seed);
-    const float minSize = 0.5f, maxSize = 2.0f;   // диапазон размеров объектов
-    const float spacing = 3.2f;                   // плотность: во сколько раз шаг между объектами больше их размера
-    float avgSize = (minSize + maxSize) / 2;
-    float side = spacing * avgSize * std::sqrt((float)count);   // сторона области ~ √count: плотность не зависит от числа объектов
-    std::uniform_real_distribution<float> pos(0, side), size(0.5f, 2.0f), h(0, 3);
+    std::mt19937 rng(p.seed);
+    const int count = p.count;
+
+    // размеры: основная группа объектов и небольшая доля противоположного размера
+    const float smallMin = 0.5f, smallMax = 2.0f;   // мелкие объекты
+    const float largeMin = 3.0f, largeMax = 8.0f;   // крупные объекты
+    const float mainShare = 0.9f;                   // доля объектов основного размера
+    std::uniform_real_distribution<float> smallSize(smallMin, smallMax), largeSize(largeMin, largeMax);
+    std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+    auto randomSize = [&]() {
+        bool large = (unit(rng) < mainShare) == p.largeObjects;   // основной размер или «примесь»
+        return large ? largeSize(rng) : smallSize(rng);
+    };
+
+    // размер области: плотность не зависит от числа объектов (сторона ~ √count)
+    const float avgSmall = (smallMin + smallMax) / 2, avgLarge = (largeMin + largeMax) / 2;
+    const float avgSize = p.largeObjects ? mainShare * avgLarge + (1 - mainShare) * avgSmall
+                                         : mainShare * avgSmall + (1 - mainShare) * avgLarge;
+    const float spacing = 3.2f;   // во сколько раз шаг между объектами больше их среднего размера
+    const float side = spacing * avgSize * std::sqrt((float)count);
+
+    // положение: равномерно по области или вокруг нескольких центров скоплений
+    std::uniform_real_distribution<float> pos(0, side), lift(0, 3);
+    std::vector<Vector2> clusters;
+    std::normal_distribution<float> spread(0.0f, side * 0.06f);   // «радиус» скопления
+    if (p.clustered) {
+        int k = std::max(3, count / 100);                         // число скоплений
+        std::uniform_real_distribution<float> cpos(side * 0.15f, side * 0.85f);
+        for (int i = 0; i < k; i++) clusters.push_back({ cpos(rng), cpos(rng) });
+    }
+    std::uniform_int_distribution<int> pickCluster(0, std::max(0, (int)clusters.size() - 1));
     std::uniform_int_distribution<int> kind(0, 3);
+
     for (int i = 0; i < count; i++)
     {
-        Vector3 c = { pos(rng), pos(rng), h(rng) };
+        Vector2 xy;
+        if (p.clustered) {
+            Vector2 c = clusters[pickCluster(rng)];
+            xy = { c.x + spread(rng), c.y + spread(rng) };
+        } else {
+            xy = { pos(rng), pos(rng) };
+        }
         Color col = { (unsigned char)(80 + rng() % 120), (unsigned char)(110 + rng() % 100), (unsigned char)(150 + rng() % 90), 255 };
         std::string name = "#" + std::to_string(i);
-        if (kind(rng) == 0) AddSphere(name, c, size(rng) * 0.5f, col);
-        else AddBox(name, c, { size(rng), size(rng), size(rng) }, col);
+        if (kind(rng) == 0) {
+            float r = randomSize() * 0.5f;
+            AddSphere(name, { xy.x, xy.y, r + lift(rng) }, r, col);            // стоит на полу или чуть выше
+        } else {
+            Vector3 s = { randomSize(), randomSize(), randomSize() };
+            AddBox(name, { xy.x, xy.y, s.z / 2 + lift(rng) }, s, col);
+        }
     }
 }
 

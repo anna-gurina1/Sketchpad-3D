@@ -12,6 +12,9 @@
 #include "Theme.h"
 #include "WindowStyle.h"
 #include "BruteForceDetector.h"
+#include "UniformGridDetector.h"
+#include "OctreeDetector.h"
+#include "BVHDetector.h"
 
 int main()
 {
@@ -39,6 +42,10 @@ int main()
     //алгоритмы
     std::vector<std::unique_ptr<CollisionDetector>> detectors;
     detectors.push_back(std::make_unique<BruteForceDetector>());
+    detectors.push_back(std::make_unique<UniformGridDetector>());   // размер ячейки подбирается автоматически
+    detectors.push_back(std::make_unique<OctreeDetector>());        // MAX_OBJECTS = 4, MAX_DEPTH = 8
+    detectors.push_back(std::make_unique<OctreeDetector>(4, 8, true)); // то же + отсечение предков
+    detectors.push_back(std::make_unique<BVHDetector>());
 
     int activeAlgorithm = -1;            // пока ни один не выбран — коллизии не ищем
     bool hasMeasurement = false;
@@ -137,9 +144,13 @@ int main()
             measured.timeMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
             hasMeasurement = true;
         }
-        if (act.loadTestScene || act.randomCount > 0) {
+        if (act.loadTestScene || act.generateScene) {
             if (act.loadTestScene) scene.LoadTestScene();
-            else scene.GenerateRandom(act.randomCount, (unsigned)GetRandomValue(1, 1000000));
+            else {
+                RandomSceneParams p = act.sceneParams;
+                p.seed = (unsigned)GetRandomValue(1, 1000000);   // каждый раз новая сцена
+                scene.GenerateRandom(p);
+            }
             selected = -1; dragging = false; hasMeasurement = false;
             AABB bb = scene.Bounds();
             orbit.Frame(bb.min, bb.max);

@@ -1,8 +1,13 @@
 #include "Tests.h"
 #include <iostream>
 #include <vector>
+#include <algorithm>
+#include <random>
 #include "AABB.h"
 #include "BruteForceDetector.h"
+#include "UniformGridDetector.h"
+#include "OctreeDetector.h"
+#include "BVHDetector.h"
 
 static int failed = 0;
 
@@ -65,11 +70,95 @@ static void TestBruteForce()
     Check("Brute Force: 15 тестов AABB (6·5/2)", m.aabbTests == 15);
 }
 
+// пары в одном порядке: результаты разных алгоритмов можно сравнивать напрямую
+static std::vector<std::pair<int, int>> Sorted(const std::vector<CollisionPair>& v)
+{
+    std::vector<std::pair<int, int>> r;
+    for (const auto& p : v) r.push_back({ std::min(p.a, p.b), std::max(p.a, p.b) });
+    std::sort(r.begin(), r.end());
+    return r;
+}
+
+static bool FoundABandDE(const std::vector<CollisionPair>& pairs)
+{
+    std::vector<std::pair<int, int>> expected = { { 0, 1 }, { 3, 4 } };   // (A, B), (D, E)
+    return Sorted(pairs) == expected;
+}
+
+// те же числа, что в трассировках главы 2
+static void TestTraceCounts()
+{
+    {
+        UniformGridDetector grid(5.0f);   // cellSize = 5, как в трассировке
+        AlgorithmMetrics m;
+        auto pairs = grid.Detect(TestBoxes(), m);
+        Check("Uniform Grid нашёл {(A,B), (D,E)}", FoundABandDE(pairs));
+        Check("Uniform Grid (cellSize = 5): 3 теста AABB", m.aabbTests == 3);
+    }
+    {
+        OctreeDetector oct(2, 3);         // MAX_OBJECTS = 2, MAX_DEPTH = 3
+        oct.SetRootRegion({ { 0, 0, 0 }, { 10, 10, 10 } });   // корень [0;10]³
+        AlgorithmMetrics m;
+        auto pairs = oct.Detect(TestBoxes(), m);
+        Check("Octree нашёл {(A,B), (D,E)}", FoundABandDE(pairs));
+        Check("Octree: 6 тестов AABB", m.aabbTests == 6);
+        Check("Octree: 5 узлов (ROOT, O0–O3)", oct.lastNodeCount == 5);
+    }
+    {
+        // с отсечением предков: + 4 проверки D с областями O0–O3, − пары D–A, D–B, D–F
+        OctreeDetector oct(2, 3, true);
+        oct.SetRootRegion({ { 0, 0, 0 }, { 10, 10, 10 } });
+        AlgorithmMetrics m;
+        auto pairs = oct.Detect(TestBoxes(), m);
+        Check("Octree + отсечение нашёл {(A,B), (D,E)}", FoundABandDE(pairs));
+        Check("Octree + отсечение: 7 тестов AABB", m.aabbTests == 7);
+    }
+    {
+        BVHDetector bvh;
+        AlgorithmMetrics m;
+        auto pairs = bvh.Detect(TestBoxes(), m);
+        Check("BVH нашёл {(A,B), (D,E)}", FoundABandDE(pairs));
+        Check("BVH: 5 тестов AABB", m.aabbTests == 5);
+        Check("BVH: 11 узлов (2·6 − 1)", bvh.lastNodeCount == 11);
+    }
+}
+
+// случайные сцены: каждый алгоритм должен найти ровно те же пары, что и Brute Force
+static void TestRandomAgainstBruteForce()
+{
+    std::mt19937 rng(12345);
+    std::uniform_real_distribution<float> pos(-30, 30), size(0.2f, 4.0f), big(10, 40);
+    bool okGrid = true, okOct = true, okOctF = true, okBvh = true;
+
+    for (int round = 0; round < 20; round++) {
+        std::vector<AABB> boxes;
+        int n = 50 + round * 25;
+        for (int i = 0; i < n; i++) {
+            Vector3 c = { pos(rng), pos(rng), pos(rng) };
+            // каждый 40-й объект — очень большой: проверка «застревания» в Octree и многих ячеек сетки
+            Vector3 s = (i % 40 == 0) ? Vector3{ big(rng), big(rng), big(rng) } : Vector3{ size(rng), size(rng), size(rng) };
+            boxes.push_back({ { c.x - s.x / 2, c.y - s.y / 2, c.z - s.z / 2 }, { c.x + s.x / 2, c.y + s.y / 2, c.z + s.z / 2 } });
+        }
+        AlgorithmMetrics m;
+        auto expected = Sorted(BruteForceDetector().Detect(boxes, m));
+        okGrid &= Sorted(UniformGridDetector().Detect(boxes, m)) == expected;
+        okOct  &= Sorted(OctreeDetector().Detect(boxes, m)) == expected;
+        okOctF &= Sorted(OctreeDetector(4, 8, true).Detect(boxes, m)) == expected;
+        okBvh  &= Sorted(BVHDetector().Detect(boxes, m)) == expected;
+    }
+    Check("Uniform Grid = Brute Force на 20 случайных сценах", okGrid);
+    Check("Octree = Brute Force на 20 случайных сценах", okOct);
+    Check("Octree + отсечение = Brute Force на 20 случайных сценах", okOctF);
+    Check("BVH = Brute Force на 20 случайных сценах", okBvh);
+}
+
 void RunAllTests()
 {
     std::cout << "=== Самопроверка ===\n";
     failed = 0;
     TestAABB();
     TestBruteForce();
+    TestTraceCounts();
+    TestRandomAgainstBruteForce();
     std::cout << (failed == 0 ? "Все тесты пройдены\n\n" : "ЕСТЬ ОШИБКИ!\n\n");
 }

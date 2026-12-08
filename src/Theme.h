@@ -45,6 +45,7 @@ struct Theme {
     float roundness    = 0.25f;    // скругление кнопок
     float listRowHeight   = 24.0f; // высота строки в списке коллизий
     int   listVisibleRows = 8;     // сколько строк списка видно без прокрутки
+    float checkboxSize    = 20.0f; // размер квадратика флажка
 
     // шрифт
     float titleSize   = 28.0f;     // «Sketchpad 3D»
