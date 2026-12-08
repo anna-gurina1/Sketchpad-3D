@@ -13,7 +13,7 @@ std::vector<CollisionPair> SweepAndPruneDetector::Detect(const std::vector<AABB>
     lastFullSort = !useCoherence || (int)order.size() != n;
     if (!lastFullSort)
     {
-        // объекты те же, только сдвинулись: досортировываем прошлый порядок вставками.
+        // объекты те же, только сдвинулись: досортировываем прошлый порядок вставками
         // Почти отсортированный список досортировывается почти за O(n)
         const long long limit = 8LL * n + 64;   
         for (int i = 1; i < n && !lastFullSort; i++)
@@ -31,8 +31,7 @@ std::vector<CollisionPair> SweepAndPruneDetector::Detect(const std::vector<AABB>
     }
     if (lastFullSort)
     {
-        // первый вызов, другое число объектов или новая сцена: обычная сортировка, O(n log n);
-        // stable — объекты с одинаковым minX сохраняют исходный порядок, как в трассировке
+        // первый вызов, другое число объектов или новая сцена: обычная сортировка, O(n log n)
         order.resize(n);
         std::iota(order.begin(), order.end(), 0);
         std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return minX(a) < minX(b); });
