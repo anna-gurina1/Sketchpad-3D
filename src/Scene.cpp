@@ -83,16 +83,22 @@ void Scene::GenerateRandom(const RandomSceneParams& p)
     const float avgSize = p.largeObjects ? mainShare * avgLarge + (1 - mainShare) * avgSmall
                                          : mainShare * avgSmall + (1 - mainShare) * avgLarge;
     const float spacing = 3.2f;   // во сколько раз шаг между объектами больше их среднего размера
-    const float side = spacing * avgSize * std::sqrt((float)count);
+    float side = spacing * avgSize * std::sqrt((float)count);
+    if (p.sparse) side *= 2.5f;                       // реже: плотность ниже в 6,25 раза
+
+    // форма области: квадрат или полоса вдоль Y той же площади (неудобный случай для Sweep and Prune,
+    // который упорядочивает объекты по X: в узкой полосе их проекции на X почти все перекрываются)
+    const float sideX = p.stretchedY ? side / 3 : side;
+    const float sideY = p.stretchedY ? side * 3 : side;
 
     // положение: равномерно по области или вокруг нескольких центров скоплений
-    std::uniform_real_distribution<float> pos(0, side), lift(0, 3);
+    std::uniform_real_distribution<float> posX(0, sideX), posY(0, sideY), lift(0, 3);
     std::vector<Vector2> clusters;
     std::normal_distribution<float> spread(0.0f, side * 0.06f);   // «радиус» скопления
     if (p.clustered) {
         int k = std::max(3, count / 100);                         // число скоплений
-        std::uniform_real_distribution<float> cpos(side * 0.15f, side * 0.85f);
-        for (int i = 0; i < k; i++) clusters.push_back({ cpos(rng), cpos(rng) });
+        std::uniform_real_distribution<float> cx(sideX * 0.15f, sideX * 0.85f), cy(sideY * 0.15f, sideY * 0.85f);
+        for (int i = 0; i < k; i++) clusters.push_back({ cx(rng), cy(rng) });
     }
     std::uniform_int_distribution<int> pickCluster(0, std::max(0, (int)clusters.size() - 1));
     std::uniform_int_distribution<int> kind(0, 3);
@@ -104,7 +110,7 @@ void Scene::GenerateRandom(const RandomSceneParams& p)
             Vector2 c = clusters[pickCluster(rng)];
             xy = { c.x + spread(rng), c.y + spread(rng) };
         } else {
-            xy = { pos(rng), pos(rng) };
+            xy = { posX(rng), posY(rng) };
         }
         Color col = { (unsigned char)(80 + rng() % 120), (unsigned char)(110 + rng() % 100), (unsigned char)(150 + rng() % 90), 255 };
         std::string name = "#" + std::to_string(i);

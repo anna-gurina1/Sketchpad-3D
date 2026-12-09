@@ -327,6 +327,12 @@ PanelActions Panel::Draw(const Renderer &r, const PanelState &s)
     y += theme.checkboxSize + 12;
     if (Checkbox(r, x, y, w, "Преимущественно крупные", genLarge))
         genLarge = !genLarge;
+    y += theme.checkboxSize + 12;
+    if (Checkbox(r, x, y, w, "Раскиданы (реже в 2,5 раза)", genSparse))
+        genSparse = !genSparse;
+    y += theme.checkboxSize + 12;
+    if (Checkbox(r, x, y, w, "Вытянуто вдоль Y (узко по X)", genStretched))
+        genStretched = !genStretched;
     y += theme.checkboxSize + 14;
     if (Button(r, {x, y, w, sbh}, "Создать сцену", false) || enterPressed)
     {
@@ -339,6 +345,8 @@ PanelActions Panel::Draw(const Renderer &r, const PanelState &s)
         a.sceneParams.count = count;
         a.sceneParams.clustered = genClustered;
         a.sceneParams.largeObjects = genLarge;
+        a.sceneParams.sparse = genSparse;
+        a.sceneParams.stretchedY = genStretched;
     }
     y += sbh + gap + 10;
 

@@ -23,6 +23,8 @@ struct RandomSceneParams {
     int  count = 1000;            // количество объектов
     bool clustered = false;       // false — равномерно по всей области, true — скоплениями (кластерами)
     bool largeObjects = false;    // false — преимущественно мелкие объекты, true — преимущественно крупные
+    bool sparse = false;          // true — объекты раскиданы реже: область в 2,5 раза шире по X и Y
+    bool stretchedY = false;      // true — область вытянута вдоль Y: втрое уже по X и втрое длиннее по Y
     unsigned seed = 1;            // зерно генератора: одинаковое зерно — одинаковая сцена
 };
 

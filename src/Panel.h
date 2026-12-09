@@ -60,6 +60,8 @@ private:
     bool NumberField(const Renderer &r, Rectangle rc); // возвращает true, если нажали Enter
     bool genClustered = false;                         // скоплениями
     bool genLarge = false;                             // преимущественно крупные
+    bool genSparse = false;                            // раскиданы реже
+    bool genStretched = false;                         // область вытянута вдоль Y
 
     // раскрывающийся список коллизий с прокруткой; возвращает y под списком
     // строки списка — ссылки: щелчок по паре отправляет к ней камеру (PanelActions::focusPair)
