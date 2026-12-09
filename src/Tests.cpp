@@ -9,6 +9,7 @@
 #include "OctreeDetector.h"
 #include "BVHDetector.h"
 #include "SweepAndPruneDetector.h"
+#include "NarrowPhase.h"
 
 static int failed = 0;
 
@@ -196,6 +197,69 @@ static void TestSweepAndPruneDynamic()
     Check("Sweep and Prune в движении: мало сдвигов при досортировке", maxShifts < 10000);
 }
 
+// --- точная проверка (Narrow Phase) ---
+
+// коробка из 12 треугольников
+static TriMesh BoxMesh(Vector3 a, Vector3 b)
+{
+    TriMesh m;
+    auto P = [&](int i) { return Vector3{ i & 1 ? b.x : a.x, i & 2 ? b.y : a.y, i & 4 ? b.z : a.z }; };
+    const int f[6][4] = { {0,1,3,2}, {4,5,7,6}, {0,1,5,4}, {2,3,7,6}, {0,2,6,4}, {1,3,7,5} };
+    for (auto& q : f) {
+        m.v.insert(m.v.end(), { P(q[0]), P(q[1]), P(q[2]) });
+        m.v.insert(m.v.end(), { P(q[0]), P(q[2]), P(q[3]) });
+    }
+    m.Build();
+    return m;
+}
+
+// октаэдр |x| + |y| + |z| <= r: коробка вокруг него намного больше самой фигуры
+static TriMesh Octahedron(Vector3 c, float r)
+{
+    TriMesh m;
+    const Vector3 px = { c.x + r, c.y, c.z }, nx = { c.x - r, c.y, c.z }, py = { c.x, c.y + r, c.z },
+                  ny = { c.x, c.y - r, c.z }, pz = { c.x, c.y, c.z + r }, nz = { c.x, c.y, c.z - r };
+    const Vector3 ring[4] = { px, py, nx, ny };
+    for (int k = 0; k < 4; k++) {
+        m.v.insert(m.v.end(), { ring[k], ring[(k + 1) % 4], pz });
+        m.v.insert(m.v.end(), { ring[k], ring[(k + 1) % 4], nz });
+    }
+    m.Build();
+    return m;
+}
+
+static void TestNarrowPhase()
+{
+    const Vector3 a = { 0, 0, 0 }, b = { 2, 0, 0 }, c = { 0, 2, 0 };
+    Check("треугольники: второй протыкает первый", TriTriIntersect(a, b, c, { 0.5f, 0.5f, -1 }, { 0.5f, 0.5f, 1 }, { 1.0f, 0.4f, 0 }));
+    Check("треугольники: параллельны, не пересекаются", !TriTriIntersect(a, b, c, { 0, 0, 1 }, { 2, 0, 1 }, { 0, 2, 1 }));
+    Check("треугольники: плоскость пересекают, а сами — нет", !TriTriIntersect(a, b, c, { 3, 3, -1 }, { 3, 3, 1 }, { 4, 3, 0 }));
+    Check("треугольники в одной плоскости, перекрываются", TriTriIntersect(a, b, c, { 0.5f, 0.5f, 0 }, { 3, 0.5f, 0 }, { 0.5f, 3, 0 }));
+    Check("треугольники в одной плоскости, порознь", !TriTriIntersect(a, b, c, { 5, 5, 0 }, { 6, 5, 0 }, { 5, 6, 0 }));
+
+    long long tests = 0;
+    Check("кубы частично перекрываются", MeshesIntersect(BoxMesh({ 0, 0, 0 }, { 2, 2, 2 }), BoxMesh({ 1, 1, 1 }, { 3, 3, 3 }), tests));
+    Check("кубы порознь", !MeshesIntersect(BoxMesh({ 0, 0, 0 }, { 1, 1, 1 }), BoxMesh({ 2, 0, 0 }, { 3, 1, 1 }), tests));
+    Check("малый куб целиком внутри большого", MeshesIntersect(BoxMesh({ 0, 0, 0 }, { 10, 10, 10 }), BoxMesh({ 4, 4, 4 }, { 5, 5, 5 }), tests));
+    // коробки октаэдров перекрываются углами, а сами октаэдры — нет: ложную пару отсекает только точная проверка
+    TriMesh o1 = Octahedron({ 0, 0, 0 }, 1), o2 = Octahedron({ 1.6f, 1.6f, 0 }, 1);
+    Check("октаэдры: коробки пересекаются", o1.nodes[0].box.Intersects(o2.nodes[0].box));
+    Check("октаэдры: сами фигуры не пересекаются", !MeshesIntersect(o1, o2, tests));
+    Check("октаэдры, сдвинутые ближе, пересекаются", MeshesIntersect(o1, Octahedron({ 0.8f, 0.8f, 0 }, 1), tests));
+
+    // для кубов, стоящих вдоль осей, точная проверка должна совпадать с тестом AABB
+    std::mt19937 rng(99);
+    std::uniform_real_distribution<float> pos(0, 6), size(0.5f, 2.5f);
+    bool same = true;
+    for (int i = 0; i < 300; i++) {
+        Vector3 p = { pos(rng), pos(rng), pos(rng) }, q = { pos(rng), pos(rng), pos(rng) };
+        Vector3 s = { size(rng), size(rng), size(rng) }, t = { size(rng), size(rng), size(rng) };
+        AABB A = { p, Vector3{ p.x + s.x, p.y + s.y, p.z + s.z } }, B = { q, Vector3{ q.x + t.x, q.y + t.y, q.z + t.z } };
+        same &= MeshesIntersect(BoxMesh(A.min, A.max), BoxMesh(B.min, B.max), tests) == A.Intersects(B);
+    }
+    Check("кубы вдоль осей: точная проверка = тест AABB (300 пар)", same);
+}
+
 void RunAllTests()
 {
     std::cout << "=== Самопроверка ===\n";
@@ -205,5 +269,6 @@ void RunAllTests()
     TestTraceCounts();
     TestRandomAgainstBruteForce();
     TestSweepAndPruneDynamic();
+    TestNarrowPhase();
     std::cout << (failed == 0 ? "Все тесты пройдены\n\n" : "ЕСТЬ ОШИБКИ!\n\n");
 }

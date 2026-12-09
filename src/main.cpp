@@ -18,6 +18,7 @@
 #include "SweepAndPruneDetector.h"
 #include "ObjImporter.h"
 #include "GameScene.h"
+#include "NarrowPhase.h"
 #include <string>
 
 int main()
@@ -70,12 +71,18 @@ int main()
     int gameSize = 2;                    // арена gameSize×gameSize секторов
     double frameMs = 0;                  // время поиска коллизий в кадре (сглаженное)
 
+    NarrowPhase narrow;                  // точная проверка по треугольникам для пар, отобранных по AABB
+    NarrowMetrics narrowM;
+    double narrowMs = 0;                 // её время в кадре (сглаженное)
+
     // после смены сцены: сбросить выбор и замер, навести камеру на всю сцену
     auto onSceneChanged = [&]() {
         selected = -1; dragging = false; hasMeasurement = false;
         focusA = focusB = -1;
         gameActive = false;              // любая другая сцена выключает игру
         frameMs = 0;
+        narrow.Clear();                  // сетки старой сцены больше не нужны
+        narrowMs = 0;
         AABB bb = scene.Bounds();
         orbit.Frame(bb.min, bb.max);
     };
@@ -153,6 +160,10 @@ int main()
             live = detectors[activeAlgorithm]->Detect(boxes, tmp);
             double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             frameMs = frameMs > 0 ? frameMs * 0.95 + ms * 0.05 : ms;   // сглаживание, чтобы цифра не прыгала
+
+            // Narrow Phase: из пар, у которых пересеклись коробки, остаются только настоящие пересечения
+            live = narrow.Filter(scene, live, narrowM);
+            narrowMs = narrowMs > 0 ? narrowMs * 0.95 + narrowM.timeMs * 0.05 : narrowM.timeMs;
         } else {
             live.clear();
         }
@@ -209,6 +220,8 @@ int main()
         ps.focusA = focusA;
         ps.sceneInfo = sceneInfo;
         ps.frameMs = activeAlgorithm >= 0 ? frameMs : 0;
+        ps.narrowMs = narrowMs;
+        ps.boxPairs = narrowM.pairsIn;
         ps.gameActive = gameActive;
         ps.gamePaused = gamePaused;
         ps.gameSize = gameSize;
@@ -237,6 +250,7 @@ int main()
             auto t1 = std::chrono::steady_clock::now();
             measured.timeMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
             hasMeasurement = true;
+            live = narrow.Filter(scene, live, narrowM);           // точная проверка в замер Broad Phase не входит
         }
         if (act.loadTestScene || act.generateScene) {
             if (act.loadTestScene) scene.LoadTestScene();

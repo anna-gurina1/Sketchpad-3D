@@ -21,6 +21,8 @@ struct PanelState
     bool showAABB = true;
     std::string sceneInfo;          // что загружено из OBJ (или текст ошибки)
     double frameMs = 0;             // сколько занимает поиск коллизий в каждом кадре (сглажено)
+    double narrowMs = 0;            // сколько занимает точная проверка по треугольникам (сглажено)
+    int boxPairs = 0;               // сколько пар отобрано по AABB до точной проверки
     bool gameActive = false;        // открыта игровая сцена с движением
     bool gamePaused = false;
     int gameSize = 2;               // арена gameSize×gameSize секторов

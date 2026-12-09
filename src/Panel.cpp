@@ -256,6 +256,9 @@ PanelActions Panel::Draw(const Renderer &r, const PanelState &s)
         // время выбранного алгоритма в каждом кадре — видно, как он справляется с движением
         r.Text(TextFormat("Поиск за кадр:  %.2f мс", s.frameMs), x, y, T, ink);
         y += 26;
+        // точная проверка: из пар с пересекающимися коробками остаются только настоящие пересечения
+        r.Text(Fit(r, TextFormat("Точная проверка:  %.2f мс (по AABB %d пар)", s.narrowMs, s.boxPairs), T, w), x, y, T, ink);
+        y += 26;
     }
     Color hitColor = s.liveCollisions.empty() ? ink : theme.danger;
     r.Text("Коллизий:  " + std::to_string(s.liveCollisions.size()), x, y, T, hitColor);
