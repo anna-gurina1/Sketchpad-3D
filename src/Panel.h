@@ -20,6 +20,10 @@ struct PanelState
     int selected = -1;
     bool showAABB = true;
     std::string sceneInfo;          // что загружено из OBJ (или текст ошибки)
+    double frameMs = 0;             // сколько занимает поиск коллизий в каждом кадре (сглажено)
+    bool gameActive = false;        // открыта игровая сцена с движением
+    bool gamePaused = false;
+    int gameSize = 2;               // арена gameSize×gameSize секторов
     int focusA = -1, focusB = -1; // пара, к которой подлетела камера (подсвечивается в списке)
 };
 
@@ -29,7 +33,9 @@ struct PanelActions
     int algorithmClicked = -1;
     bool loadTestScene = false;
     bool loadBuilding = false;     // нажали «Здание (OBJ)»
-    bool loadGameLevel = false;    // нажали «Игровой уровень (OBJ)»
+    bool loadGame = false;         // нажали «Игровая сцена (движение)»
+    bool togglePause = false;      // пауза / продолжить игровую сцену
+    int gameSize = 0;              // выбран размер арены (1–3), 0 — не меняли
     bool generateScene = false;    // нажали «Создать сцену»
     RandomSceneParams sceneParams; // с какими параметрами создать
     bool toggleAABB = false;

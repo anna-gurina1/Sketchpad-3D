@@ -251,6 +251,12 @@ PanelActions Panel::Draw(const Renderer &r, const PanelState &s)
     y += 28;
     r.Text("Объектов:  " + std::to_string(s.objectCount), x, y, T, ink);
     y += 26;
+    if (s.frameMs > 0)
+    {
+        // время выбранного алгоритма в каждом кадре — видно, как он справляется с движением
+        r.Text(TextFormat("Поиск за кадр:  %.2f мс", s.frameMs), x, y, T, ink);
+        y += 26;
+    }
     Color hitColor = s.liveCollisions.empty() ? ink : theme.danger;
     r.Text("Коллизий:  " + std::to_string(s.liveCollisions.size()), x, y, T, hitColor);
     if (!s.liveCollisions.empty())
@@ -274,9 +280,31 @@ PanelActions Panel::Draw(const Renderer &r, const PanelState &s)
     if (Button(r, {x, y, w, sbh}, "Здание из OBJ (BIM-модель)", false))
         a.loadBuilding = true;
     y += sbh + gap;
-    if (Button(r, {x, y, w, sbh}, "Игровой уровень из OBJ", false))
-        a.loadGameLevel = true;
-    y += sbh + 4;
+    if (Button(r, {x, y, w, sbh}, "Игровая сцена (движение)", s.gameActive))
+        a.loadGame = true;
+    y += sbh + gap;
+    {
+        // размер арены: 1x1 — около 800 объектов, 2x2 — около 2 500, 3x3 — около 5 300
+        r.Text("Арена:", x, y + (sbh - T) / 2 - 1, T, ink);
+        const float lw = 80, bw3 = (w - lw - 2 * gap) / 3;
+        for (int k = 1; k <= 3; k++)
+        {
+            std::string label = std::to_string(k) + "x" + std::to_string(k);
+            if (Button(r, {x + lw + (k - 1) * (bw3 + gap), y, bw3, sbh}, label, s.gameActive && s.gameSize == k))
+            {
+                a.loadGame = true;
+                a.gameSize = k;
+            }
+        }
+        y += sbh + gap;
+    }
+    if (s.gameActive)
+    {
+        if (Button(r, {x, y, w, sbh}, s.gamePaused ? "Продолжить (пробел)" : "Пауза (пробел)", s.gamePaused))
+            a.togglePause = true;
+        y += sbh + gap;
+    }
+    y += 4 - gap;
     r.Text("или перетащите файл .obj в окно", x, y, H, muted);
     y += 22;
     if (!s.sceneInfo.empty())

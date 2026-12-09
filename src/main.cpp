@@ -17,6 +17,7 @@
 #include "BVHDetector.h"
 #include "SweepAndPruneDetector.h"
 #include "ObjImporter.h"
+#include "GameScene.h"
 #include <string>
 
 int main()
@@ -64,10 +65,17 @@ int main()
     int focusA = -1, focusB = -1;        // пара из списка коллизий, к которой подлетела камера
     std::string sceneInfo;               // что загружено из OBJ — показывается на панели
 
+    GameScene game;                      // игровая сцена с движением
+    bool gameActive = false, gamePaused = false;
+    int gameSize = 2;                    // арена gameSize×gameSize секторов
+    double frameMs = 0;                  // время поиска коллизий в кадре (сглаженное)
+
     // после смены сцены: сбросить выбор и замер, навести камеру на всю сцену
     auto onSceneChanged = [&]() {
         selected = -1; dragging = false; hasMeasurement = false;
         focusA = focusB = -1;
+        gameActive = false;              // любая другая сцена выключает игру
+        frameMs = 0;
         AABB bb = scene.Bounds();
         orbit.Frame(bb.min, bb.max);
     };
@@ -132,13 +140,24 @@ int main()
             }
         }
 
+        // игровая сцена: сначала всё сдвигается, потом ищем коллизии
+        if (gameActive && IsKeyPressed(KEY_SPACE)) gamePaused = !gamePaused;
+        bool gameRunning = gameActive && !gamePaused;
+        if (gameRunning) game.Update(scene, GetFrameTime());
+
         //постоянная проверка коллизий
         if (activeAlgorithm >= 0) {
             AlgorithmMetrics tmp;
-            live = detectors[activeAlgorithm]->Detect(scene.CollectBoxes(), tmp);
+            std::vector<AABB> boxes = scene.CollectBoxes();
+            auto t0 = std::chrono::steady_clock::now();
+            live = detectors[activeAlgorithm]->Detect(boxes, tmp);
+            double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            frameMs = frameMs > 0 ? frameMs * 0.95 + ms * 0.05 : ms;   // сглаживание, чтобы цифра не прыгала
         } else {
             live.clear();
         }
+        // найденные пары становятся игровыми событиями: попадания пуль, сбор монет
+        if (gameRunning) game.OnCollisions(scene, live);
         std::vector<bool> colliding(scene.objects.size(), false);
         for (const auto& p : live) { colliding[p.a] = true; colliding[p.b] = true; }
 
@@ -153,6 +172,15 @@ int main()
         BeginDrawing();
         ClearBackground(theme.backgroundBottom);
         renderer.DrawScene(scene, colliding, selected, cam);
+        if (gameActive) {
+            BeginMode3D(cam);
+            game.DrawFloor();            // пол закрывает «склад» неиспользуемых пуль под ареной
+            EndMode3D();
+            renderer.Text(game.Hud(), 20, 16, 20, WHITE);
+            if (activeAlgorithm < 0)
+                renderer.Text("Выберите алгоритм — без поиска коллизий пули летят сквозь всё", 20, 44,
+                              18, theme.danger);
+        }
 
         // мерцающая рамка вокруг пары, выбранной в списке коллизий
         if (focusA >= 0) {
@@ -180,6 +208,10 @@ int main()
         ps.showAABB = renderer.showAABB;
         ps.focusA = focusA;
         ps.sceneInfo = sceneInfo;
+        ps.frameMs = activeAlgorithm >= 0 ? frameMs : 0;
+        ps.gameActive = gameActive;
+        ps.gamePaused = gamePaused;
+        ps.gameSize = gameSize;
         ps.focusB = focusB;
         PanelActions act = panel.Draw(renderer, ps);
         EndDrawing();
@@ -196,6 +228,7 @@ int main()
                         { fmaxf(ba.max.x, bb.max.x), fmaxf(ba.max.y, bb.max.y), fmaxf(ba.max.z, bb.max.z) });
         }
         if (act.algorithmClicked >= 0) {
+            if (act.algorithmClicked != activeAlgorithm) frameMs = 0;   // новое среднее для другого алгоритма
             activeAlgorithm = act.algorithmClicked;
             std::vector<AABB> boxes = scene.CollectBoxes();   // сбор коробок не входит в замер
             measured.Reset();
@@ -215,15 +248,23 @@ int main()
             sceneInfo.clear();
             onSceneChanged();
         }
-        if (act.loadBuilding || act.loadGameLevel) {
-            // модели лежат рядом с программой (CMake копирует папку assets в build):
-            // building.obj — BIM-здание, объекты очень разного размера;
-            // game_level.obj — игровой уровень, объекты одного масштаба и равномерно
-            std::string file = act.loadBuilding ? "assets/models/building.obj" : "assets/models/game_level.obj";
-            std::string path = std::string(GetApplicationDirectory()) + file;
-            if (!FileExists(path.c_str())) path = file;
+        if (act.loadBuilding) {
+            // модель здания лежит рядом с программой (CMake копирует папку assets в build)
+            std::string path = std::string(GetApplicationDirectory()) + "assets/models/building.obj";
+            if (!FileExists(path.c_str())) path = "assets/models/building.obj";
             loadObj(path);
         }
+        if (act.loadGame) {
+            if (act.gameSize > 0) gameSize = act.gameSize;
+            game.Build(scene, gameSize);
+            onSceneChanged();
+            gameActive = true;
+            gamePaused = false;
+            sceneInfo = "Игра: " + std::to_string(game.StaticCount()) + " неподвижных, " +
+                        std::to_string(game.DynamicCount()) + " движутся";
+            if (activeAlgorithm < 0) activeAlgorithm = (int)detectors.size() - 1;   // Sweep and Prune
+        }
+        if (act.togglePause) gamePaused = !gamePaused;
         if (IsFileDropped()) {
             // OBJ-файл, перетащенный в окно
             FilePathList dropped = LoadDroppedFiles();
