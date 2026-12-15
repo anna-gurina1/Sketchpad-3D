@@ -155,6 +155,50 @@ int CountHits(const TriMesh& m, int node, Vector3 o, Vector3 d, Vector3 inv)
     return hits;
 }
 
+// ближайшее пересечение луча с треугольниками; узлы дальше уже найденного попадания пропускаются
+bool RayEnter(Vector3 o, Vector3 inv, const AABB& b, float& tEnter)
+{
+    float t0 = 0, t1 = 1e30f;
+    for (int i = 0; i < 3; i++) {
+        float a = (Coord(b.min, i) - Coord(o, i)) * Coord(inv, i);
+        float c = (Coord(b.max, i) - Coord(o, i)) * Coord(inv, i);
+        if (a > c) std::swap(a, c);
+        t0 = std::max(t0, a);
+        t1 = std::min(t1, c);
+        if (t0 > t1) return false;
+    }
+    tEnter = t0;
+    return true;
+}
+
+void ClosestHit(const TriMesh& m, int node, Vector3 o, Vector3 d, Vector3 inv, float& best)
+{
+    const TriMesh::Node& n = m.nodes[node];
+    float tEnter;
+    if (!RayEnter(o, inv, n.box, tEnter) || tEnter > best) return;
+    if (!Leaf(n)) {
+        ClosestHit(m, n.left, o, d, inv, best);
+        ClosestHit(m, n.right, o, d, inv, best);
+        return;
+    }
+    for (int i = n.first; i < n.first + n.count; i++) {
+        const Vector3* p = &m.v[3 * m.order[i]];
+        Vector3 e1 = Vector3Subtract(p[1], p[0]), e2 = Vector3Subtract(p[2], p[0]);
+        Vector3 h = Vector3CrossProduct(d, e2);
+        float det = Vector3DotProduct(e1, h);
+        if (fabsf(det) < 1e-12f) continue;
+        float f = 1.0f / det;
+        Vector3 s = Vector3Subtract(o, p[0]);
+        float u = f * Vector3DotProduct(s, h);
+        if (u < 0 || u > 1) continue;
+        Vector3 q = Vector3CrossProduct(s, e1);
+        float v = f * Vector3DotProduct(d, q);
+        if (v < 0 || u + v > 1) continue;
+        float t = f * Vector3DotProduct(e2, q);
+        if (t > 1e-6f && t < best) best = t;
+    }
+}
+
 bool PointInside(const TriMesh& m, Vector3 p)
 {
     const AABB& b = m.nodes[0].box;
@@ -268,6 +312,20 @@ bool MeshesIntersect(const TriMesh& a, const TriMesh& b, long long& triTests)
     if (PairNodes(a, 0, b, 0, triTests)) return true;    // поверхности пересекаются
     // поверхности не пересеклись: либо объекты порознь, либо один целиком внутри другого
     return PointInside(b, a.v[0]) || PointInside(a, b.v[0]);
+}
+
+bool NarrowPhase::RayHit(const Scene& scene, int obj, Ray ray, float& distance)
+{
+    const TriMesh& m = MeshOf(scene, obj);
+    if (m.nodes.empty()) return false;
+    Vector3 d = Vector3Normalize(ray.direction);
+    auto invOf = [](float x) { return fabsf(x) < 1e-12f ? 1e30f : 1.0f / x; };
+    Vector3 inv = { invOf(d.x), invOf(d.y), invOf(d.z) };
+    float best = 1e30f;
+    ClosestHit(m, 0, ray.position, d, inv, best);
+    if (best >= 1e30f) return false;
+    distance = best;
+    return true;
 }
 
 const TriMesh& NarrowPhase::MeshOf(const Scene& scene, int obj)

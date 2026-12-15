@@ -20,6 +20,8 @@ struct PanelState
     int selected = -1;
     bool showAABB = true;
     std::string sceneInfo;          // что загружено из OBJ (или текст ошибки)
+    std::string saveInfo;           // что сохранено последним (или текст ошибки)
+    std::string saveDir;            // в какую папку
     double frameMs = 0;             // сколько занимает поиск коллизий в каждом кадре (сглажено)
     double narrowMs = 0;            // сколько занимает точная проверка по треугольникам (сглажено)
     int boxPairs = 0;               // сколько пар отобрано по AABB до точной проверки
@@ -37,6 +39,8 @@ struct PanelActions
     bool loadBuilding = false;     // нажали «Здание (OBJ)»
     bool loadGame = false;         // нажали «Игровая сцена (движение)»
     bool togglePause = false;      // пауза / продолжить игровую сцену
+    bool saveObj = false;          // сохранить модель в OBJ
+    bool saveReport = false;       // сохранить отчёт о коллизиях в CSV
     int gameSize = 0;              // выбран размер арены (1–3), 0 — не меняли
     bool generateScene = false;    // нажали «Создать сцену»
     RandomSceneParams sceneParams; // с какими параметрами создать

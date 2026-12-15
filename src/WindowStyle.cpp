@@ -13,9 +13,9 @@ static unsigned long ToColorRef(Color c)
 void ApplyTitleBarStyle(Color background, Color text)
 {
     void *hwnd = GetWindowHandle();
-    int dark = 1;
+    // тёмный режим заголовка — только если полоса тёмная (по яркости её цвета)
+    int dark = (background.r * 299 + background.g * 587 + background.b * 114) / 1000 < 128 ? 1 : 0;
 
-    // тёмный режим заголовка
     if (DwmSetWindowAttribute(hwnd, 20, &dark, sizeof dark) != 0)
         DwmSetWindowAttribute(hwnd, 19, &dark, sizeof dark);
 

@@ -257,8 +257,10 @@ PanelActions Panel::Draw(const Renderer &r, const PanelState &s)
         r.Text(TextFormat("Поиск за кадр:  %.2f мс", s.frameMs), x, y, T, ink);
         y += 26;
         // точная проверка: из пар с пересекающимися коробками остаются только настоящие пересечения
-        r.Text(Fit(r, TextFormat("Точная проверка:  %.2f мс (по AABB %d пар)", s.narrowMs, s.boxPairs), T, w), x, y, T, ink);
-        y += 26;
+        r.Text(TextFormat("Точная проверка:  %.2f мс", s.narrowMs), x, y, T, ink);
+        y += 24;
+        r.Text(TextFormat("пар с пересечением AABB: %d", s.boxPairs), x, y, H, muted);
+        y += 24;
     }
     Color hitColor = s.liveCollisions.empty() ? ink : theme.danger;
     r.Text("Коллизий:  " + std::to_string(s.liveCollisions.size()), x, y, T, hitColor);
@@ -316,6 +318,27 @@ PanelActions Panel::Draw(const Renderer &r, const PanelState &s)
         y += 22;
     }
     y += 6;
+
+    // сохранение: модель после перемещения деталей и отчёт о коллизиях
+    {
+        const float half = (w - gap) / 2;
+        if (Button(r, {x, y, half, sbh}, "Сохранить OBJ", false))
+            a.saveObj = true;
+        if (Button(r, {x + half + gap, y, half, sbh}, "Отчёт CSV", false))
+            a.saveReport = true;
+        y += sbh + 4;
+        if (!s.saveInfo.empty())
+        {
+            r.Text(Fit(r, s.saveInfo, H, w), x, y, H, ink);
+            y += 20;
+            if (!s.saveDir.empty())
+            {
+                r.Text(Fit(r, s.saveDir, H, w), x, y, H, muted);
+                y += 20;
+            }
+        }
+        y += 8;
+    }
 
     // случайная сцена: количество (вводится вручную), флажки и кнопка «Создать»
     r.Text("Случайная сцена", x, y, S, muted);

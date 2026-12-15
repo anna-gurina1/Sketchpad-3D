@@ -574,7 +574,7 @@ void GameScene::OnCollisions(Scene& scene, const std::vector<CollisionPair>& pai
 void GameScene::DrawFloor() const
 {
     // пол арены и полосы травы вокруг на одной высоте, не перекрываясь (иначе вдали мерцают)
-    const Color grass = { 30, 44, 36, 255 }, floor = { 36, 40, 48, 255 };
+    const Color grass = { 176, 204, 164, 255 }, floor = { 214, 218, 224, 255 };
     const float m = 0.6f, g = 13.0f, h = 0.1f, z = -0.06f;
     DrawCube({ arena / 2, arena / 2, z }, arena + 2 * m, arena + 2 * m, h, floor);
     DrawCube({ arena / 2, -m - g / 2, z }, arena + 2 * (m + g), g, h, grass);

@@ -51,6 +51,9 @@ public:
     std::vector<CollisionPair> Filter(const Scene& scene, const std::vector<CollisionPair>& pairs, NarrowMetrics& m);
     void Clear() { cache.clear(); pairCache.clear(); }  // при смене сцены
 
+    // луч и треугольники объекта (выбор объекта мышью): ближайшее пересечение в distance
+    bool RayHit(const Scene& scene, int obj, Ray ray, float& distance);
+
 private:
     // сетка объекта в мировых координатах; пересчитывается, только если объект сдвинулся или повернулся
     struct Entry {

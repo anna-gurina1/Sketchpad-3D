@@ -3,6 +3,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdlib>
+#include <cstdio>
 #include <fstream>
 #include <sstream>
 #include <vector>
@@ -55,7 +56,7 @@ int VertexIndex(const std::string& token, int vertexCount)
 ObjImportResult ImportObj(const std::string& path, Scene& scene, bool yUp)
 {
     ObjImportResult res;
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(Utf8Path(path), std::ios::binary);
     if (!in) { res.error = "не удалось открыть файл"; return res; }
 
     // 1. чтение файла: вершины общие для всех групп, грани — по группам
@@ -140,4 +141,92 @@ ObjImportResult ImportObj(const std::string& path, Scene& scene, bool yUp)
     if (res.objects == 0) { res.error = "в файле нет граней"; return res; }
     res.ok = true;
     return res;
+}
+
+// ---------------- сохранение ----------------
+
+namespace {
+
+// вершина объекта в мировых координатах — так же, как её рисует DrawModelEx:
+// поворот модели (model.transform), затем масштаб и перенос в position
+Vector3 WorldVertex(const SceneObject& o, const Mesh& mesh, int i)
+{
+    const float x = mesh.vertices[3 * i], y = mesh.vertices[3 * i + 1], z = mesh.vertices[3 * i + 2];
+    const Matrix& m = o.model.transform;
+    Vector3 p = { m.m0 * x + m.m4 * y + m.m8 * z + m.m12,
+                  m.m1 * x + m.m5 * y + m.m9 * z + m.m13,
+                  m.m2 * x + m.m6 * y + m.m10 * z + m.m14 };
+    return { p.x * o.scale.x + o.position.x, p.y * o.scale.y + o.position.y, p.z * o.scale.z + o.position.z };
+}
+
+std::string Num(float v)            // число для CSV: запятая вместо точки
+{
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.3f", v);
+    std::string s = buf;
+    std::replace(s.begin(), s.end(), '.', ',');
+    return s;
+}
+
+std::string Quote(const std::string& s)   // имя в кавычках, на случай «;» внутри
+{
+    std::string r = "\"";
+    for (char c : s) r += (c == '"') ? std::string("\"\"") : std::string(1, c);
+    return r + "\"";
+}
+
+} // namespace
+
+bool ExportObj(const Scene& scene, const std::string& path, std::string& error, bool yUp)
+{
+    std::ofstream out(Utf8Path(path), std::ios::binary);
+    if (!out) { error = "не удалось создать файл"; return false; }
+    out << "# Sketchpad 3D: модель после редактирования, объектов: " << scene.objects.size() << "\n";
+    char buf[96];
+    long long base = 1;                                   // номера вершин в OBJ начинаются с 1
+    for (const SceneObject& o : scene.objects) {
+        out << "o " << o.name << "\n";
+        for (int k = 0; k < o.model.meshCount; k++) {
+            const Mesh& mesh = o.model.meshes[k];
+            for (int i = 0; i < mesh.vertexCount; i++) {
+                Vector3 p = WorldVertex(o, mesh, i);
+                if (yUp) p = { p.x, p.z, -p.y };          // обратно к оси Y вверх
+                std::snprintf(buf, sizeof(buf), "v %.4f %.4f %.4f\n", p.x, p.y, p.z);
+                out << buf;
+            }
+            for (int t = 0; t < mesh.triangleCount; t++) {
+                long long a, b, c;
+                if (mesh.indices) { a = mesh.indices[3 * t]; b = mesh.indices[3 * t + 1]; c = mesh.indices[3 * t + 2]; }
+                else              { a = 3 * t; b = 3 * t + 1; c = 3 * t + 2; }
+                out << "f " << base + a << " " << base + b << " " << base + c << "\n";
+            }
+            base += mesh.vertexCount;
+        }
+    }
+    if (!out) { error = "ошибка записи"; return false; }
+    return true;
+}
+
+bool ExportCollisionsCsv(const Scene& scene, const std::vector<CollisionPair>& pairs,
+                         const std::string& algorithm, const std::string& path, std::string& error)
+{
+    std::ofstream out(Utf8Path(path), std::ios::binary);
+    if (!out) { error = "не удалось создать файл"; return false; }
+    out << "\xEF\xBB\xBF";                                // метка UTF-8: Excel покажет русские буквы
+    out << "Отчёт о коллизиях;Sketchpad 3D\r\n";
+    out << "Алгоритм поиска;" << Quote(algorithm) << "\r\n";
+    out << "Объектов в сцене;" << scene.objects.size() << "\r\n";
+    out << "Найдено коллизий;" << pairs.size() << "\r\n\r\n";
+    out << "№;Объект 1;Объект 2;Центр пересечения X;Центр пересечения Y;Центр пересечения Z\r\n";
+    int n = 0;
+    for (const CollisionPair& p : pairs) {
+        const AABB& a = scene.objects[p.a].worldBox;
+        const AABB& b = scene.objects[p.b].worldBox;
+        Vector3 lo = { std::max(a.min.x, b.min.x), std::max(a.min.y, b.min.y), std::max(a.min.z, b.min.z) };
+        Vector3 hi = { std::min(a.max.x, b.max.x), std::min(a.max.y, b.max.y), std::min(a.max.z, b.max.z) };
+        out << ++n << ";" << Quote(scene.objects[p.a].name) << ";" << Quote(scene.objects[p.b].name) << ";"
+            << Num((lo.x + hi.x) / 2) << ";" << Num((lo.y + hi.y) / 2) << ";" << Num((lo.z + hi.z) / 2) << "\r\n";
+    }
+    if (!out) { error = "ошибка записи"; return false; }
+    return true;
 }

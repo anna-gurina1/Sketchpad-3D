@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <chrono>
+#include <iostream>
 #include <cmath>
 #include <cstdlib>
 #include <memory>
@@ -30,7 +32,7 @@ int main()
 
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
     InitWindow(1280, 720, "Sketchpad 3D");
-    ApplyTitleBarStyle(theme.titleBar, theme.titleText);   // тёмная полоса заголовка
+    ApplyTitleBarStyle(theme.titleBar, theme.titleText);   // полоса заголовка в цвет темы
     MaximizeWindow();
     SetTargetFPS(60);
 
@@ -65,6 +67,8 @@ int main()
 
     int focusA = -1, focusB = -1;        // пара из списка коллизий, к которой подлетела камера
     std::string sceneInfo;               // что загружено из OBJ — показывается на панели
+    std::string modelPath;               // откуда загружена модель (рядом сохраняются результаты)
+    std::string saveInfo, saveDir;       // что и куда сохранено последним
 
     GameScene game;                      // игровая сцена с движением
     bool gameActive = false, gamePaused = false;
@@ -82,6 +86,9 @@ int main()
         gameActive = false;              // любая другая сцена выключает игру
         frameMs = 0;
         narrow.Clear();                  // сетки старой сцены больше не нужны
+        modelPath.clear();
+        saveInfo.clear();
+        saveDir.clear();
         narrowMs = 0;
         AABB bb = scene.Bounds();
         orbit.Frame(bb.min, bb.max);
@@ -96,6 +103,55 @@ int main()
             sceneInfo = "Не удалось загрузить: " + r.error;
         if (scene.objects.empty()) scene.LoadTestScene();   // файл оказался пустым
         onSceneChanged();
+        if (r.ok) modelPath = path;
+    };
+
+    // выбор объекта щелчком. Коробки, которые задевает луч, перебираются по возрастанию расстояния,
+    // и для них проверяются сами треугольники: иначе большая коробка плиты перекрытия «закрывает»
+    // все детали внутри здания. Полупрозрачные объекты (плиты, стены) выбираются, только если
+    // за ними луч не задел ни одного непрозрачного.
+    auto pickObject = [&](Ray ray) {
+        std::vector<std::pair<float, int>> candidates;
+        for (int i = 0; i < (int)scene.objects.size(); i++) {
+            RayCollision rc = GetRayCollisionBox(ray, scene.objects[i].worldBox.ToBoundingBox());
+            if (rc.hit) candidates.push_back({ std::max(rc.distance, 0.0f), i });
+        }
+        std::sort(candidates.begin(), candidates.end());
+        int solid = -1, glass = -1;
+        float solidDist = 1e30f, glassDist = 1e30f;
+        for (const auto& c : candidates) {
+            if (c.first > solidDist) break;            // все дальше — ближе уже не попадём
+            float t;
+            if (!narrow.RayHit(scene, c.second, ray, t)) continue;
+            if (scene.objects[c.second].color.a < 255) {
+                if (t < glassDist) { glassDist = t; glass = c.second; }
+            } else if (t < solidDist) { solidDist = t; solid = c.second; }
+        }
+        return solid >= 0 ? solid : glass;
+    };
+
+    // результаты сохраняются рядом с загруженной моделью, а для остальных сцен — в папку exports у программы
+    auto outputBase = [&]() {
+        if (!modelPath.empty()) {
+            std::string p = modelPath;
+            size_t dot = p.find_last_of('.'), slash = p.find_last_of("/\\");
+            if (dot != std::string::npos && (slash == std::string::npos || dot > slash)) p = p.substr(0, dot);
+            return p;
+        }
+        std::string dir = std::string(GetApplicationDirectory()) + "exports";
+        std::error_code ec;
+        std::filesystem::create_directories(Utf8Path(dir), ec);
+        return dir + "/" + (gameActive ? "game" : "scene");
+    };
+    auto reportSaved = [&](bool ok, const std::string& path, const std::string& error) {
+        if (ok) {
+            saveInfo = std::string("Сохранено: ") + GetFileName(path.c_str());
+            saveDir = GetDirectoryPath(path.c_str());
+            std::cout << "Сохранено: " << path << "\n";
+        } else {
+            saveInfo = "Не удалось сохранить: " + error;
+            saveDir.clear();
+        }
     };
 
     while (!WindowShouldClose())
@@ -110,12 +166,7 @@ int main()
         // выбор и перетаскивание объекта мышью
         if (mouseInView && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             Ray ray = GetScreenToWorldRay(mouse, cam);
-            selected = -1;
-            float best = 1e30f;
-            for (int i = 0; i < (int)scene.objects.size(); i++) {
-                RayCollision rc = GetRayCollisionBox(ray, scene.objects[i].worldBox.ToBoundingBox());
-                if (rc.hit && rc.distance < best) { best = rc.distance; selected = i; }
-            }
+            selected = pickObject(ray);
             if (selected >= 0) {
                 SceneObject& o = scene.objects[selected];
                 dragging = true;
@@ -187,7 +238,7 @@ int main()
             BeginMode3D(cam);
             game.DrawFloor();            // пол закрывает «склад» неиспользуемых пуль под ареной
             EndMode3D();
-            renderer.Text(game.Hud(), 20, 16, 20, WHITE);
+            renderer.Text(game.Hud(), 20, 16, 20, theme.text);
             if (activeAlgorithm < 0)
                 renderer.Text("Выберите алгоритм — без поиска коллизий пули летят сквозь всё", 20, 44,
                               18, theme.danger);
@@ -219,6 +270,8 @@ int main()
         ps.showAABB = renderer.showAABB;
         ps.focusA = focusA;
         ps.sceneInfo = sceneInfo;
+        ps.saveInfo = saveInfo;
+        ps.saveDir = saveDir;
         ps.frameMs = activeAlgorithm >= 0 ? frameMs : 0;
         ps.narrowMs = narrowMs;
         ps.boxPairs = narrowM.pairsIn;
@@ -279,6 +332,19 @@ int main()
             if (activeAlgorithm < 0) activeAlgorithm = (int)detectors.size() - 1;   // Sweep and Prune
         }
         if (act.togglePause) gamePaused = !gamePaused;
+        if (act.saveObj) {
+            // модель в текущем виде: с перемещёнными деталями
+            std::string path = outputBase() + "_edited.obj", error;
+            bool ok = ExportObj(scene, path, error);
+            reportSaved(ok, path, error);
+        }
+        if (act.saveReport) {
+            // список текущих коллизий (после точной проверки) для Excel
+            std::string path = outputBase() + "_collisions.csv", error;
+            std::string algorithm = activeAlgorithm >= 0 ? detectors[activeAlgorithm]->Name() : "не выбран";
+            bool ok = ExportCollisionsCsv(scene, live, algorithm, path, error);
+            reportSaved(ok, path, error);
+        }
         if (IsFileDropped()) {
             // OBJ-файл, перетащенный в окно
             FilePathList dropped = LoadDroppedFiles();
