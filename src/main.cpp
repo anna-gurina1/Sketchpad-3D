@@ -10,7 +10,6 @@
 #include "Renderer.h"
 #include "Panel.h"
 #include "OrbitCamera.h"
-#include "Tests.h"
 #include "Theme.h"
 #include "WindowStyle.h"
 #include "BruteForceDetector.h"
@@ -25,11 +24,6 @@
 
 int main()
 {
-#ifdef _WIN32
-    std::system("chcp 65001 > nul");   // русские буквы в консоли 
-#endif
-    RunAllTests();
-
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
     InitWindow(1280, 720, "Sketchpad 3D");
     ApplyTitleBarStyle(theme.titleBar, theme.titleText);   // полоса заголовка в цвет темы

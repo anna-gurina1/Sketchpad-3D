@@ -38,7 +38,8 @@ else()
 endif()
 
 if(MINGW)
-    target_link_options(Sketchpad3D PRIVATE -static -static-libgcc -static-libstdc++)
+    # -mwindows: обычное окно программы без консоли
+    target_link_options(Sketchpad3D PRIVATE -static -static-libgcc -static-libstdc++ -mwindows)
 endif()
 
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/assets)
