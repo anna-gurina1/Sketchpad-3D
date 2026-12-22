@@ -157,6 +157,7 @@ int main()
     while (!WindowShouldClose())
     {
         Rectangle panelArea = panel.Area();
+        renderer.viewWidth = panelArea.x;   // 3D-сцена занимает окно слева от панели
         Vector2 mouse = GetMousePosition();
         bool mouseInView = mouse.x < panelArea.x;
 
@@ -165,7 +166,7 @@ int main()
 
         // выбор и перетаскивание объекта мышью
         if (mouseInView && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            Ray ray = GetScreenToWorldRay(mouse, cam);
+            Ray ray = renderer.MouseRay(mouse, cam);
             selected = pickObject(ray);
             if (selected >= 0) {
                 SceneObject& o = scene.objects[selected];
@@ -177,7 +178,7 @@ int main()
             }
         }
         if (dragging && IsMouseButtonDown(MOUSE_BUTTON_LEFT) && selected >= 0) {
-            Ray ray = GetScreenToWorldRay(mouse, cam);
+            Ray ray = renderer.MouseRay(mouse, cam);
             if (fabsf(ray.direction.z) > 1e-5f) {
                 float t = (dragZ - ray.position.z) / ray.direction.z;   // пересечение луча с плоскостью z = dragZ
                 if (t > 0) {
@@ -235,9 +236,9 @@ int main()
         ClearBackground(theme.backgroundBottom);
         renderer.DrawScene(scene, colliding, selected, cam);
         if (gameActive) {
-            BeginMode3D(cam);
+            renderer.BeginView(cam);
             game.DrawFloor();            // пол закрывает «склад» неиспользуемых пуль под ареной
-            EndMode3D();
+            renderer.EndView();
             renderer.Text(game.Hud(), 20, 16, 20, theme.text);
             if (activeAlgorithm < 0)
                 renderer.Text("Выберите алгоритм — без поиска коллизий пули летят сквозь всё", 20, 44,
@@ -253,9 +254,9 @@ int main()
                 { fminf(ba.min.x, bb.min.x) - pad, fminf(ba.min.y, bb.min.y) - pad, fminf(ba.min.z, bb.min.z) - pad },
                 { fmaxf(ba.max.x, bb.max.x) + pad, fmaxf(ba.max.y, bb.max.y) + pad, fmaxf(ba.max.z, bb.max.z) + pad } };
             float pulse = 0.6f + 0.4f * sinf((float)GetTime() * 5.0f);
-            BeginMode3D(cam);
+            renderer.BeginView(cam);
             DrawBoundingBox(both, Fade(theme.focusBox, pulse));
-            EndMode3D();
+            renderer.EndView();
         }
 
         PanelState ps;

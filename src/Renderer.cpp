@@ -1,5 +1,6 @@
 #include "Renderer.h"
 #include <cmath>
+#include "rlgl.h"
 
 void Renderer::Init()
 {
@@ -16,6 +17,39 @@ void Renderer::Init()
     } else {
         font = GetFontDefault();
     }
+}
+
+void Renderer::BeginView(const Camera3D& cam) const
+{
+    BeginMode3D(cam);
+    rlDrawRenderBatchActive();
+    // окно в пикселях кадрового буфера (при масштабировании экрана они отличаются от экранных)
+    float sx = (float)GetRenderWidth() / GetScreenWidth(), sy = (float)GetRenderHeight() / GetScreenHeight();
+    float w = ViewWidth(), h = (float)GetScreenHeight();
+    rlViewport(0, 0, (int)(w * sx), (int)(h * sy));
+    // та же перспектива, что в BeginMode3D, но с соотношением сторон области сцены
+    double nearZ = rlGetCullDistanceNear(), farZ = rlGetCullDistanceFar();
+    double top = nearZ * tan(cam.fovy * 0.5 * DEG2RAD), right = top * (w / h);
+    rlMatrixMode(RL_PROJECTION);
+    rlLoadIdentity();
+    rlFrustum(-right, right, -top, top, nearZ, farZ);
+    rlMatrixMode(RL_MODELVIEW);
+}
+
+void Renderer::EndView() const
+{
+    EndMode3D();
+    rlViewport(0, 0, GetRenderWidth(), GetRenderHeight());
+}
+
+Ray Renderer::MouseRay(Vector2 mouse, const Camera3D& cam) const
+{
+    return GetScreenToWorldRayEx(mouse, cam, (int)ViewWidth(), GetScreenHeight());
+}
+
+Vector2 Renderer::ToScreen(Vector3 p, const Camera3D& cam) const
+{
+    return GetWorldToScreenEx(p, cam, (int)ViewWidth(), GetScreenHeight());
 }
 
 void Renderer::Shutdown()
@@ -53,7 +87,7 @@ void Renderer::DrawScene(const Scene& scene, const std::vector<bool>& colliding,
     // фон: вертикальный градиент на всё окно
     DrawRectangleGradientV(0, 0, GetScreenWidth(), GetScreenHeight(), theme.backgroundTop, theme.backgroundBottom);
 
-    BeginMode3D(cam);
+    BeginView(cam);
     DrawGroundGrid(scene.Bounds());
 
     const Color hit = theme.collision;
@@ -71,13 +105,13 @@ void Renderer::DrawScene(const Scene& scene, const std::vector<bool>& colliding,
         if ((int)i == selected)
             DrawBoundingBox(o.worldBox.ToBoundingBox(), theme.selection);
     }
-    EndMode3D();
+    EndView();
 
     // подписи объектов (для небольших сцен)
     if (scene.objects.size() <= 30)
         for (const auto& o : scene.objects) {
             Vector3 top = { o.position.x, o.position.y, o.worldBox.max.z + 0.3f };
-            Vector2 p = GetWorldToScreen(top, cam);
+            Vector2 p = ToScreen(top, cam);
             Text(o.name, p.x - 6, p.y - 12, theme.labelSize, theme.label);
         }
 }
